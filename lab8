@@ -1,0 +1,242 @@
+
+import numpy as np
+import pandas as pd
+from sklearn.neural_network import MLPClassifier
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import accuracy_score, confusion_matrix
+from sklearn.impute import SimpleImputer
+from sklearn.preprocessing import LabelEncoder, StandardScaler
+import matplotlib.pyplot as plt
+
+# A1. BASIC MODULES
+def summation_unit(inputs, weights):
+    return np.dot(inputs, weights)
+
+def step_activation(x): return 1 if x >= 0 else 0
+def bipolar_step_activation(x): return 1 if x >= 0 else -1
+def sigmoid(x): return 1 / (1 + np.exp(-x))
+def relu(x): return np.maximum(0, x)
+
+def comparator(pred, target): return target - pred
+
+# A2. PERCEPTRON LEARNING
+def perceptron_train(X, y, weights, lr=0.05, activation="step", max_epochs=1000, tol=0.002):
+    errors = []
+    epoch = 0
+    act_funcs = {"step": step_activation, "bipolar": bipolar_step_activation,
+                 "sigmoid": sigmoid, "relu": relu}
+    act = act_funcs[activation]
+
+    while epoch < max_epochs:
+        total_error = 0
+        for i in range(len(X)):
+            net = summation_unit(X[i], weights)
+            out = act(net)
+            error = comparator(out, y[i])
+            weights = weights + lr * error * X[i]
+            total_error += error**2
+        errors.append(total_error)
+        if total_error <= tol:
+            break
+        epoch += 1
+    return weights, errors, epoch
+
+# A8 & A9. BACKPROP (from scratch)
+def backprop_and_gate(lr=0.05, max_epochs=1000, tol=0.002):
+    X = np.array([[0,0],[0,1],[1,0],[1,1]])
+    y = np.array([[0],[0],[0],[1]])
+
+    np.random.seed(42)
+    w1 = np.random.randn(2,2); b1 = np.zeros((1,2))
+    w2 = np.random.randn(2,1); b2 = np.zeros((1,1))
+    errors = []
+
+    for epoch in range(max_epochs):
+        z1 = X @ w1 + b1; a1 = sigmoid(z1)
+        z2 = a1 @ w2 + b2; a2 = sigmoid(z2)
+
+        error = y - a2
+        mse = np.mean(error**2); errors.append(mse)
+        if mse <= tol: break
+
+        d2 = error * a2 * (1-a2)
+        dw2 = a1.T @ d2; db2 = np.sum(d2, axis=0, keepdims=True)
+        d1 = (d2 @ w2.T) * a1 * (1-a1)
+        dw1 = X.T @ d1; db1 = np.sum(d1, axis=0, keepdims=True)
+
+        w1 += lr*dw1; b1 += lr*db1
+        w2 += lr*dw2; b2 += lr*db2
+
+    return errors, np.round(a2.ravel())
+
+def backprop_xor_gate(lr=0.05, max_epochs=1000, tol=0.002):
+    X = np.array([[0,0],[0,1],[1,0],[1,1]])
+    y = np.array([[0],[1],[1],[0]])
+
+    np.random.seed(42)
+    w1 = np.random.randn(2,4); b1 = np.zeros((1,4))
+    w2 = np.random.randn(4,1); b2 = np.zeros((1,1))
+    errors = []
+
+    for epoch in range(max_epochs):
+        z1 = X @ w1 + b1; a1 = sigmoid(z1)
+        z2 = a1 @ w2 + b2; a2 = sigmoid(z2)
+
+        error = y - a2
+        mse = np.mean(error**2); errors.append(mse)
+        if mse <= tol: break
+
+        d2 = error * a2 * (1-a2)
+        dw2 = a1.T @ d2; db2 = np.sum(d2, axis=0, keepdims=True)
+        d1 = (d2 @ w2.T) * a1 * (1-a1)
+        dw1 = X.T @ d1; db1 = np.sum(d1, axis=0, keepdims=True)
+
+        w1 += lr*dw1; b1 += lr*db1
+        w2 += lr*dw2; b2 += lr*db2
+
+    return errors, np.round(a2.ravel())
+
+# A10. TWO OUTPUT ENCODING
+def mlp_two_output():
+    X = np.array([[0,0],[0,1],[1,0],[1,1]])
+    y_and = np.array([[1,0],[1,0],[1,0],[0,1]])  # AND
+    y_xor = np.array([[1,0],[0,1],[0,1],[1,0]])  # XOR
+
+    mlp_and = MLPClassifier(hidden_layer_sizes=(4,), activation="logistic",
+                            solver="lbfgs", max_iter=5000, random_state=42)
+    mlp_and.fit(X, y_and)
+
+    mlp_xor = MLPClassifier(hidden_layer_sizes=(4,2), activation="logistic",
+                            solver="lbfgs", max_iter=5000, random_state=42)
+    mlp_xor.fit(X, y_xor)
+
+    return mlp_and.predict(X), mlp_xor.predict(X)
+
+# A11. sklearn MLPClassifier (Fixed)
+def mlp_with_sklearn():
+    X = np.array([[0,0],[0,1],[1,0],[1,1]])
+    y_and = np.array([0,0,0,1])
+    y_xor = np.array([0,1,1,0])
+
+    # AND
+    mlp_and = MLPClassifier(hidden_layer_sizes=(4,), activation="logistic",
+                            solver="lbfgs", max_iter=5000, random_state=42)
+    mlp_and.fit(X, y_and)
+
+    # XOR
+    mlp_xor = MLPClassifier(hidden_layer_sizes=(4,2), activation="logistic",
+                            solver="lbfgs", max_iter=5000, random_state=42)
+    mlp_xor.fit(X, y_xor)
+
+    return mlp_and.predict(X), mlp_xor.predict(X)
+
+# A12. Project Dataset Classification (no graphs)
+def load_dataset_for_classification(path, label_column=None):
+    df = pd.read_csv(path)
+    df_num = df.select_dtypes(include=[np.number])
+
+    if label_column is None:
+        X = df_num.iloc[:,:-1].values
+        y = df_num.iloc[:,-1].values
+    else:
+        X = df_num.drop(columns=[label_column]).values
+        y = df[label_column].values
+
+    imputer = SimpleImputer(strategy="mean")
+    X = imputer.fit_transform(X)
+
+    if np.issubdtype(y.dtype, np.floating):  # bin continuous into 3 classes
+        y = pd.qcut(y, q=3, labels=False)
+
+    if y.dtype == object:
+        y = LabelEncoder().fit_transform(y)
+
+    return X, y
+
+# MAIN
+if __name__ == "__main__":
+    #  A2 
+    X_and = np.array([[1,0,0],[1,0,1],[1,1,0],[1,1,1]])
+    y_and = np.array([0,0,0,1])
+    weights_init = np.array([10, 0.2, -0.75])
+    _, errors, _ = perceptron_train(X_and, y_and, weights_init, lr=0.05)
+    plt.plot(errors); plt.title("A2 -> AND Gate Training"); plt.show()
+
+    #  A3 
+    for act in ["step", "bipolar", "sigmoid", "relu"]:
+        _, _, ep = perceptron_train(X_and, y_and, weights_init, lr=0.05, activation=act)
+        print(f"A3 -> Activation {act}, epochs {ep}")
+
+    #  A4
+    lrs = np.arange(0.1, 1.1, 0.1); epochs_list = []
+    for lr in lrs:
+        _, _, ep = perceptron_train(X_and, y_and, weights_init, lr=lr)
+        epochs_list.append(ep)
+    plt.plot(lrs, epochs_list, marker="o"); plt.title("A4 -> Effect of LR"); plt.show()
+
+    #  A5 
+    X_xor = np.array([[1,0,0],[1,0,1],[1,1,0],[1,1,1]])
+    y_xor = np.array([0,1,1,0])
+    _, errors_xor, _ = perceptron_train(X_xor, y_xor, weights_init, lr=0.05)
+    plt.plot(errors_xor); plt.title("A5 -> XOR (Single Perceptron)"); plt.show()
+
+    #  A6 
+    data = {"Candies":[20,16,27,19,24,22,15,18,21,16],
+            "Mangoes":[6,3,6,1,4,1,4,4,1,2],
+            "Milk":[2,6,2,2,2,5,2,2,4,4],
+            "Payment":[386,289,393,110,280,167,271,274,148,198],
+            "HighValue":[1,1,1,0,1,0,1,1,0,0]}
+    df_cust = pd.DataFrame(data)
+    X_cust = df_cust[["Candies","Mangoes","Milk","Payment"]].values
+    y_cust = df_cust["HighValue"].values
+    mlp_cust = MLPClassifier(hidden_layer_sizes=(5,), activation="logistic", max_iter=500, random_state=42)
+    mlp_cust.fit(X_cust, y_cust)
+    print("A6 -> Customer Predictions:", mlp_cust.predict(X_cust))
+
+    #  A7 
+    X_aug = np.hstack([np.ones((X_cust.shape[0],1)), X_cust])
+    w_pinv = np.linalg.pinv(X_aug) @ y_cust
+    y_pred_pinv = np.round(sigmoid(X_aug @ w_pinv))
+    print("A7 -> Pseudo-Inverse Accuracy:", np.mean(y_pred_pinv == y_cust))
+
+    #  A8 
+    errors_and, preds_and = backprop_and_gate()
+    print("A8 -> AND predictions:", preds_and)
+    print("A8 -> Final Error:", errors_and[-1])
+
+    #  A9 
+    errors_xor_bp, preds_xor = backprop_xor_gate()
+    print("A9 -> XOR predictions:", preds_xor)
+    print("A9 -> Final Error:", errors_xor_bp[-1])
+
+    #  A10 
+    pred_and2, pred_xor2 = mlp_two_output()
+    print("A10 -> 2-output AND predictions:\n", pred_and2)
+    print("A10 -> 2-output XOR predictions:\n", pred_xor2)
+
+    #A11
+    pred_and_mlp, pred_xor_mlp = mlp_with_sklearn()
+    print("A11 -> sklearn MLP AND predictions:", pred_and_mlp)
+    print("A11 -> sklearn MLP XOR predictions:", pred_xor_mlp)
+
+    #A12
+    for path in [
+        "20231225_dfall_obs_data_and_spectral_features_revision1_n469.csv",
+        "20240106_dfall_obs_data_and_cepstral_features_revision1_n469.csv"
+    ]:
+        print("\n=== Running A12 with MLPClassifier on:", path, "===")
+        X, y = load_dataset_for_classification(path)
+
+        scaler = StandardScaler()
+        X = scaler.fit_transform(X)
+
+        X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+
+        clf = MLPClassifier(hidden_layer_sizes=(64,32), activation="relu",
+                            solver="adam", max_iter=2000, learning_rate_init=0.001,
+                            early_stopping=True, random_state=42)
+        clf.fit(X_train, y_train)
+
+        y_pred = clf.predict(X_test)
+        print("Classification Accuracy:", accuracy_score(y_test, y_pred))
+        print("Confusion Matrix:\n", confusion_matrix(y_test, y_pred))
